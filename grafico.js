@@ -96,7 +96,7 @@ const Temi = (() => {
     const lista = sogniDelPeriodo();
     const top = classifica(lista);
     const g = grafico();
-    const emo = EMOZIONI.map((e) => ({ ...e, n: lista.filter((s) => s.emozione === e.id).length })).filter((e) => e.n).sort((a, b) => b.n - a.n);
+    const emo = EMOZIONI.map((e) => ({ ...e, n: lista.filter((s) => (s.emozioni || []).includes(e.id)).length })).filter((e) => e.n).sort((a, b) => b.n - a.n);
     const maxTop = top.length ? top[0][1] : 1;
     const maxEmo = emo.length ? emo[0].n : 1;
 

@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icona-192.png">
   <link rel="apple-touch-icon" href="icona-192.png">
-  <link rel="stylesheet" href="style.css?v=1">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <canvas id="sfondo" aria-hidden="true"></canvas>
@@ -29,38 +29,66 @@
       </div>
 
       <form id="modulo" autocomplete="off">
-        <div class="riquadro scrittura">
-          <div class="riga-data">
-            <label for="data">Notte del</label>
-            <input type="date" id="data" required>
-            <span id="modifica-segno" class="segno-modifica" hidden>stai modificando</span>
+        <!-- PASSO 1: il testo (come nel diario: scrivi, incolli o detti, poi Controlla) -->
+        <div id="passo-testo">
+          <div class="riquadro scrittura">
+            <div class="riga-titolo">
+              <label for="testo">Il tuo sogno</label>
+              <span id="modifica-segno" class="segno-modifica" hidden>stai modificando</span>
+            </div>
+            <div class="strumenti">
+              <button type="button" id="bottone-detta" class="strumento">🎙️ <span>Detta</span></button>
+              <button type="button" id="bottone-incolla" class="strumento">📋 <span>Incolla</span></button>
+              <button type="button" id="bottone-ai" class="strumento">✨ <span>Richiesta per l'AI</span></button>
+            </div>
+            <textarea id="testo" rows="7" placeholder="Scrivi, detta o incolla il sogno. Puoi raccontarlo come viene: «Stanotte volavo sopra il mare e avevo un po' di paura…»" aria-label="Il tuo sogno"></textarea>
+            <p id="ascolto" class="ascolto" hidden aria-live="polite"></p>
+            <p id="lettura-viva" class="lettura-viva" role="status" hidden></p>
           </div>
-          <textarea id="testo" rows="6" placeholder="Cosa hai sognato stanotte? Anche due righe vanno benissimo…" aria-label="Il tuo sogno"></textarea>
-          <p class="contatore" id="contatore"></p>
-        </div>
-
-        <div class="riquadro">
-          <h2>Etichette</h2>
-          <div id="etichette" class="pastiglie"></div>
-          <div class="nuova-etichetta">
-            <input id="nuova-etichetta" maxlength="24" placeholder="Nuova etichetta…" aria-label="Nuova etichetta" enterkeyhint="done">
-            <button type="button" id="aggiungi-etichetta" class="tondo" aria-label="Aggiungi etichetta">+</button>
+          <div class="azioni">
+            <button type="button" id="annulla" class="secondario" hidden>Annulla</button>
+            <button type="button" class="principale" id="controlla">Controlla ✦</button>
           </div>
         </div>
 
-        <div class="riquadro">
-          <h2>Emozione</h2>
-          <div id="emozioni" class="emozioni" role="radiogroup" aria-label="Emozione del sogno"></div>
-          <label class="interruttore">
-            <input type="checkbox" id="lucido">
-            <span class="levetta" aria-hidden="true"></span>
-            <span>Sogno lucido <small>(sapevi di sognare)</small></span>
-          </label>
-        </div>
+        <!-- PASSO 2: l'anteprima di quello che l'app ha capito, da correggere se serve -->
+        <div id="passo-controlla" hidden>
+          <div class="riquadro">
+            <div class="riga-data">
+              <label for="data">Notte del</label>
+              <input type="date" id="data" required>
+            </div>
+            <div id="anteprima-testo" class="anteprima-testo"></div>
+          </div>
 
-        <div class="azioni">
-          <button type="button" id="annulla" class="secondario" hidden>Annulla</button>
-          <button type="submit" class="principale" id="salva">Salva il sogno ✦</button>
+          <div class="riquadro">
+            <h2>Emozioni <small class="nota-h2">puoi sceglierne più di una</small></h2>
+            <div id="emozioni" class="emozioni" role="group" aria-label="Emozioni del sogno"></div>
+            <label class="interruttore">
+              <input type="checkbox" id="lucido">
+              <span class="levetta" aria-hidden="true"></span>
+              <span>Sogno lucido <small>(sapevi di sognare)</small></span>
+            </label>
+          </div>
+
+          <div class="riquadro">
+            <div class="riga-titolo">
+              <h2>Etichette</h2>
+              <button type="button" id="gestisci-etichette" class="strumento piccolo" aria-pressed="false">✏️ <span>Modifica</span></button>
+            </div>
+            <p id="aiuto-gestione" class="suggerimento gestione-aiuto" hidden>Tocca × per eliminare un'etichetta. Per ricrearla scrivila qui sotto.</p>
+            <div id="etichette" class="pastiglie"></div>
+            <div class="nuova-etichetta">
+              <input id="nuova-etichetta" maxlength="24" placeholder="Nuova etichetta…" aria-label="Nuova etichetta" enterkeyhint="done">
+              <button type="button" id="aggiungi-etichetta" class="tondo" aria-label="Aggiungi etichetta">+</button>
+            </div>
+            <div id="tolte" class="tolte" hidden></div>
+          </div>
+
+          <div class="azioni">
+            <button type="button" id="indietro" class="secondario">Torna al testo</button>
+            <button type="submit" class="principale" id="salva">Salva il sogno ✦</button>
+          </div>
         </div>
       </form>
     </section>
@@ -147,10 +175,11 @@
 
   <div id="avviso" class="avviso" role="status" aria-live="polite"></div>
 
-  <script src="giove.js?v=1"></script>
-  <script src="dati.js?v=1"></script>
-  <script src="cielo.js?v=1"></script>
-  <script src="grafico.js?v=1"></script>
-  <script src="app.js?v=1"></script>
+  <script src="giove.js?v=2"></script>
+  <script src="dati.js?v=2"></script>
+  <script src="lettore.js?v=2"></script>
+  <script src="cielo.js?v=2"></script>
+  <script src="grafico.js?v=2"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>

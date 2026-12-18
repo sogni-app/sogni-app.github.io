@@ -4,8 +4,9 @@ const App = (() => {
   const $ = (s) => document.querySelector(s);
   const modulo = $("#modulo"), testo = $("#testo"), data = $("#data"), lucido = $("#lucido");
   let scelte = new Set();      // etichette scelte
-  let emozione = "";
+  let emozioni = new Set();    // emozioni scelte (anche più di una)
   let inModifica = null;       // id del sogno che stai modificando
+  let gestione = false;        // stai eliminando etichette?
   let schermata = "scrivi";
 
   /* ---------- Giove ---------- */
@@ -21,8 +22,20 @@ const App = (() => {
     rabbia: "Grrr! Scrivilo e lascialo andare",
     stupore: "Woooow! Racconta tutto!",
     calma: "Mmm, che pace…",
-    confusione: "I sogni sono strani, eh? 🌀"
+    confusione: "I sogni sono strani, eh? 🌀",
+    ansia: "Respira con me… dentro… fuori… 🌬️",
+    amore: "Awww, che sogno dolce 💕",
+    nostalgia: "Certi ricordi tornano a trovarci di notte 🌙",
+    vergogna: "Tranquillo, resta tra noi due 🤫",
+    disgusto: "Bleah! Per fortuna era solo un sogno",
+    solitudine: "Ci sono io qui con te, e anche le mie lune 🪐",
+    curiosita: "Ooh, e poi? Voglio sapere tutto!",
+    liberta: "Che leggerezza! Come fluttuare nello spazio ✨",
+    sollievo: "Fiuuu… è andato tutto bene!"
   };
+  // Giove ha 7 facce: le emozioni nuove usano la più simile
+  const FACCIA = { ansia: "paura", amore: "gioia", nostalgia: "tristezza", vergogna: "confusione", disgusto: "rabbia", solitudine: "tristezza", curiosita: "stupore", liberta: "gioia", sollievo: "calma" };
+  const faccia = (id) => FACCIA[id] || id || "neutro";
   function frasi(l) { return l[Math.floor(Math.random() * l.length)]; }
 
   function saluto() {
@@ -70,108 +83,313 @@ const App = (() => {
   }
   document.querySelectorAll(".barra button").forEach((b) => b.addEventListener("click", () => vai(b.dataset.vai)));
 
-  /* ---------- Scrivi ---------- */
+  /* ---------- Scrivi (come nel diario: testo → Controlla → Salva) ---------- */
+  const passoTesto = $("#passo-testo"), passoControlla = $("#passo-controlla");
+
+  function mostraPasso(quale) {
+    const controlla = quale === "controlla";
+    passoTesto.hidden = controlla;
+    passoControlla.hidden = !controlla;
+    passoControlla.classList.toggle("entra", controlla);
+    passoTesto.classList.toggle("entra", !controlla);
+    if (!controlla) fermaDettatura();
+  }
+
+  // --- Etichette (con elimina e ricrea) ---
   function disegnaEtichette() {
     const box = $("#etichette");
     const tutte = Dati.tutteLeEtichette();
-    // prima quelle che usi di più
     const uso = {};
     Dati.sogni.forEach((s) => s.etichette.forEach((e) => { uso[e] = (uso[e] || 0) + 1; }));
-    tutte.sort((a, b) => (uso[b] || 0) - (uso[a] || 0));
+    // prima quelle scelte, poi quelle che usi di più
+    tutte.sort((a, b) => (scelte.has(b) - scelte.has(a)) || ((uso[b] || 0) - (uso[a] || 0)));
     scelte.forEach((e) => { if (!tutte.includes(e)) tutte.unshift(e); });
-    box.innerHTML = tutte.map((e) => `<button type="button" class="pastiglia" aria-pressed="${scelte.has(e)}" data-e="${esc(e)}">${esc(e)}</button>`).join("");
+    box.classList.toggle("in-gestione", gestione);
+    box.innerHTML = tutte.map((e) => gestione
+      ? `<button type="button" class="pastiglia togli" data-togli="${esc(e)}" aria-label="Elimina ${esc(e)}">${esc(e)} <span aria-hidden="true">×</span></button>`
+      : `<button type="button" class="pastiglia" aria-pressed="${scelte.has(e)}" data-e="${esc(e)}">${esc(e)}</button>`).join("");
+    const tolte = Dati.standardTolte();
+    const boxTolte = $("#tolte");
+    boxTolte.hidden = !gestione || !tolte.length;
+    boxTolte.innerHTML = tolte.length ? `<p class="suggerimento">Standard eliminate (tocca per ricrearle):</p>
+      <div class="pastiglie">${tolte.map((e) => `<button type="button" class="pastiglia piccola ricrea" data-ricrea="${esc(e)}">+ ${esc(e)}</button>`).join("")}</div>
+      <button type="button" class="strumento piccolo" id="ricrea-tutte">↺ Ricrea tutte le standard</button>` : "";
   }
   $("#etichette").addEventListener("click", (ev) => {
+    const t = ev.target.closest("[data-togli]");
+    if (t) {
+      const nome = t.dataset.togli;
+      Dati.togliEtichetta(nome);
+      scelte.delete(nome);
+      disegnaEtichette();
+      avviso(`Etichetta «${nome}» eliminata`);
+      return;
+    }
     const b = ev.target.closest("[data-e]");
     if (!b) return;
     const e = b.dataset.e;
     if (scelte.has(e)) scelte.delete(e); else { scelte.add(e); b.classList.add("pop"); }
     b.setAttribute("aria-pressed", scelte.has(e));
-    salvaBozza();
+  });
+  $("#tolte").addEventListener("click", (ev) => {
+    if (ev.target.closest("#ricrea-tutte")) { Dati.ripristinaStandard(); disegnaEtichette(); avviso("Etichette standard ricreate ✓"); return; }
+    const b = ev.target.closest("[data-ricrea]");
+    if (!b) return;
+    Dati.aggiungiEtichetta(b.dataset.ricrea);
+    disegnaEtichette();
+    avviso(`«${b.dataset.ricrea}» è tornata ✓`);
+  });
+  $("#gestisci-etichette").addEventListener("click", (ev) => {
+    gestione = !gestione;
+    ev.currentTarget.setAttribute("aria-pressed", gestione);
+    ev.currentTarget.querySelector("span").textContent = gestione ? "Fatto" : "Modifica";
+    $("#aiuto-gestione").hidden = !gestione;
+    disegnaEtichette();
   });
   function aggiungiEtichetta() {
     const campo = $("#nuova-etichetta");
     const nome = campo.value.trim().toLowerCase().slice(0, 24);
     if (!nome) return;
+    const eraTolta = Dati.etichetteTolte().includes(nome);
     Dati.aggiungiEtichetta(nome);
-    scelte.add(nome);
+    if (!gestione) scelte.add(nome);
     campo.value = "";
     disegnaEtichette();
-    salvaBozza();
+    if (eraTolta) avviso(`«${nome}» è tornata ✓`);
   }
   $("#aggiungi-etichetta").addEventListener("click", aggiungiEtichetta);
   $("#nuova-etichetta").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); aggiungiEtichetta(); } });
 
+  // --- Emozioni (più di una) ---
   function disegnaEmozioni() {
     $("#emozioni").innerHTML = EMOZIONI.map((e) => `
-      <button type="button" role="radio" aria-checked="${emozione === e.id}" data-emo="${e.id}" style="--c:${e.colore}">
+      <button type="button" aria-pressed="${emozioni.has(e.id)}" data-emo="${e.id}" style="--c:${e.colore}">
         <span class="emoji" aria-hidden="true">${e.emoji}</span><span>${e.nome}</span>
       </button>`).join("");
+  }
+  function umoreGiove() {
+    const l = [...emozioni];
+    giove.setUmore(faccia(l[l.length - 1]));
   }
   $("#emozioni").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-emo]");
     if (!b) return;
-    emozione = emozione === b.dataset.emo ? "" : b.dataset.emo;
-    document.querySelectorAll("#emozioni button").forEach((x) => x.setAttribute("aria-checked", x.dataset.emo === emozione));
-    giove.setUmore(emozione || "neutro");
-    if (emozione) { giove.reagisci(emozione === "paura" ? "trema" : emozione === "gioia" || emozione === "stupore" ? "salta" : "annuisci"); parla(FRASI_EMOZIONE[emozione]); if (giove.box.getBoundingClientRect().bottom < 0) avviso("🪐 " + FRASI_EMOZIONE[emozione]); }
-    salvaBozza();
+    const id = b.dataset.emo;
+    if (emozioni.has(id)) emozioni.delete(id); else emozioni.add(id);
+    b.setAttribute("aria-pressed", emozioni.has(id));
+    umoreGiove();
+    if (emozioni.has(id)) {
+      const f = faccia(id);
+      giove.reagisci(f === "paura" ? "trema" : f === "gioia" || f === "stupore" ? "salta" : "annuisci");
+      parla(FRASI_EMOZIONE[id]);
+      if (giove.box.getBoundingClientRect().bottom < 0) avviso(`🪐 ${FRASI_EMOZIONE[id]}`);
+    }
   });
 
   lucido.addEventListener("change", () => {
     if (lucido.checked) { Giove.scintille(giove, 8, ["✧", "✦"]); parla("Un sogno lucido! Sei un mago dei sogni 🔮"); }
-    salvaBozza();
   });
 
-  let timerScrivi;
+  // --- Lettura dal vivo: mentre scrivi, sotto compare cosa ho capito ---
+  function leggiDalVivo() {
+    const riga = $("#lettura-viva");
+    const t = testo.value.trim();
+    riga.hidden = !t;
+    if (!t) return;
+    const l = Lettore.leggi(t, Dati.tutteLeEtichette());
+    const pezzi = [];
+    if (l.emozioni.length) pezzi.push(l.emozioni.map((id) => EMOZIONE[id].emoji + " " + EMOZIONE[id].nome.toLowerCase()).join(", "));
+    if (l.etichette.length) pezzi.push(l.etichette.map((e) => "#" + e).join(" "));
+    if (l.data) pezzi.push("notte del " + dataBella(l.data).replace(/^\S+ /, ""));
+    if (l.lucido) pezzi.push("✧ lucido");
+    riga.classList.toggle("incerta", !pezzi.length);
+    riga.innerHTML = pezzi.length ? `<span class="spunta">✓</span> Ho letto: ${esc(pezzi.join(" · "))}` : "Racconta ancora un po': per ora non riconosco emozioni o temi.";
+  }
+
+  let timerScrivi, timerLettura;
   testo.addEventListener("input", () => {
-    contatore();
     salvaBozza();
+    clearTimeout(timerLettura);
+    timerLettura = setTimeout(leggiDalVivo, 250);
     giove.ultimoTocco = Date.now();
     if (giove.dorme) giove.sveglia();
-    // mentre scrivi Giove annuisce ogni tanto
     clearTimeout(timerScrivi);
     timerScrivi = setTimeout(() => { if (testo.value.length > 20 && Math.random() < .5) giove.reagisci("annuisci"); }, 900);
   });
-  data.addEventListener("change", salvaBozza);
 
-  function contatore() {
-    const n = testo.value.trim() ? testo.value.trim().split(/\s+/).length : 0;
-    $("#contatore").textContent = n ? `${n} ${n === 1 ? "parola" : "parole"}` : "";
+  // --- Incolla ---
+  $("#bottone-incolla").addEventListener("click", async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (!t) return avviso("Non c'è niente da incollare");
+      testo.value = testo.value.trim() ? testo.value.trimEnd() + "\n\n" + t : t;
+      salvaBozza();
+      leggiDalVivo();
+      giove.reagisci("salta");
+      parla("Incollato! Guarda sotto cosa ho capito 👀");
+    } catch (e) {
+      testo.focus();
+      avviso("Tieni premuto nella casella e scegli Incolla");
+    }
+  });
+
+  // --- Richiesta da dare a un'AI ---
+  $("#bottone-ai").addEventListener("click", async () => {
+    const r = Lettore.richiestaPerAI(Dati.tutteLeEtichette());
+    try {
+      await navigator.clipboard.writeText(r);
+      parla("Ho copiato la richiesta! Incollala nell'AI, aggiungi il sogno, poi incolla qui la risposta ✨");
+      avviso("Richiesta copiata ✓");
+    } catch (e) {
+      apriTestoDaCopiare(r);
+    }
+  });
+  function apriTestoDaCopiare(r) {
+    $("#foglio-contenuto").innerHTML = `<h2 id="foglio-titolo" class="foglio-titolo">Richiesta per l'AI</h2>
+      <p class="suggerimento">Tieni premuto sul testo, scegli «Seleziona tutto» e poi «Copia».</p>
+      <textarea class="da-copiare" readonly rows="12">${esc(r)}</textarea>`;
+    apriFoglio($("#foglio"));
   }
+
+  // --- Dettatura con la voce (riconoscimento vocale di Chrome) ---
+  const Riconoscitore = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let ascolta = false, riconoscitore = null, provvisorio = "";
+  function aggiungiDettato(frase) {
+    frase = frase.trim();
+    if (!frase) return;
+    frase = frase[0].toUpperCase() + frase.slice(1);
+    if (!/[.!?…]$/.test(frase)) frase += ".";
+    const prima = testo.value.trimEnd();
+    testo.value = prima ? prima + " " + frase : frase;
+    testo.scrollTop = testo.scrollHeight;
+    salvaBozza();
+    leggiDalVivo();
+  }
+  function avviaDettatura() {
+    if (!Riconoscitore) {
+      avviso("Questo browser non sa trascrivere la voce: usa il microfono della tastiera 🎤");
+      return;
+    }
+    ascolta = true;
+    $("#bottone-detta").classList.add("in-ascolto");
+    $("#bottone-detta span").textContent = "Stop";
+    $("#ascolto").hidden = false;
+    $("#ascolto").textContent = "Ti ascolto… racconta il sogno";
+    giove.setUmore("stupore");
+    parla("Ti ascolto! Racconta pure, scrivo io 🎙️");
+    ascoltaAncora();
+  }
+  // Ogni frase è un ascolto breve: finito uno, ne parte un altro finché non premi Stop
+  function ascoltaAncora() {
+    if (!ascolta) return;
+    riconoscitore = new Riconoscitore();
+    riconoscitore.lang = "it-IT";
+    riconoscitore.interimResults = true;
+    riconoscitore.continuous = false;
+    riconoscitore.maxAlternatives = 1;
+    provvisorio = "";
+    riconoscitore.onresult = (ev) => {
+      let fin = "", prov = "";
+      for (let i = 0; i < ev.results.length; i++) {
+        if (ev.results[i].isFinal) fin += ev.results[i][0].transcript;
+        else prov += ev.results[i][0].transcript;
+      }
+      provvisorio = prov;
+      $("#ascolto").textContent = prov ? "… " + prov : "Ti ascolto…";
+      if (fin) { aggiungiDettato(fin); provvisorio = ""; giove.reagisci("annuisci"); }
+    };
+    riconoscitore.onerror = (ev) => {
+      if (ev.error === "not-allowed" || ev.error === "service-not-allowed") {
+        fermaDettatura();
+        avviso("Chrome non ha il permesso del microfono: consentilo dalle impostazioni del sito");
+      } else if (ev.error === "network") {
+        fermaDettatura();
+        avviso("Per dettare serve internet. Senza, usa il microfono della tastiera 🎤");
+      } else if (ev.error === "audio-capture") {
+        fermaDettatura();
+        avviso("Non trovo il microfono");
+      }
+      // "no-speech" e "aborted": si riparte da soli
+    };
+    riconoscitore.onend = () => {
+      if (provvisorio) { aggiungiDettato(provvisorio); provvisorio = ""; }
+      if (ascolta) setTimeout(ascoltaAncora, 150);
+    };
+    try { riconoscitore.start(); } catch (e) { setTimeout(ascoltaAncora, 400); }
+  }
+  function fermaDettatura() {
+    if (!ascolta) return;
+    ascolta = false;
+    $("#bottone-detta").classList.remove("in-ascolto");
+    $("#bottone-detta span").textContent = "Detta";
+    $("#ascolto").hidden = true;
+    try { riconoscitore && riconoscitore.stop(); } catch (e) { /* già fermo */ }
+    umoreGiove();
+    if (testo.value.trim()) parla("Fatto! Quando hai finito premi Controlla ✦");
+  }
+  $("#bottone-detta").addEventListener("click", () => (ascolta ? fermaDettatura() : avviaDettatura()));
+  if (!Riconoscitore) $("#bottone-detta").classList.add("spento");
+
+  // --- Controlla: dal testo all'anteprima ---
+  $("#controlla").addEventListener("click", () => {
+    const t = testo.value.trim();
+    if (!t) {
+      giove.reagisci("trema");
+      parla("Scrivi almeno una parola, anche solo «non ricordo» 😅");
+      testo.focus();
+      return;
+    }
+    fermaDettatura();
+    const l = Lettore.leggi(t, Dati.tutteLeEtichette());
+    // quello che l'app capisce si aggiunge a quello che avevi già scelto;
+    // se modifichi un sogno senza cambiarne il testo, tengo le tue scelte così come sono
+    const testoUguale = inModifica && t === (Dati.trova(inModifica) || {}).testo;
+    if (!testoUguale) {
+      l.emozioni.forEach((id) => emozioni.add(id));
+      l.etichette.forEach((e) => { scelte.add(e); if (!Dati.tutteLeEtichette().includes(e)) Dati.aggiungiEtichetta(e); });
+      if (l.lucido) lucido.checked = true;
+    }
+    // la data letta nel testo vale per i sogni nuovi ("stanotte" in un sogno vecchio non deve spostarlo a oggi)
+    if (l.data && !inModifica) data.value = l.data;
+    else if (!data.value) data.value = oggi();
+    testoLetto = l.campi ? l.testo || t : t;
+    $("#anteprima-testo").textContent = testoLetto;
+    disegnaEmozioni();
+    disegnaEtichette();
+    umoreGiove();
+    mostraPasso("controlla");
+    const n = l.emozioni.length + l.etichette.length;
+    parla(n ? `Ho trovato ${l.emozioni.length} ${l.emozioni.length === 1 ? "emozione" : "emozioni"} e ${l.etichette.length} ${l.etichette.length === 1 ? "tema" : "temi"}. Controlla e correggi se serve!` : "Non ho riconosciuto molto: scegli tu emozioni ed etichette 😊");
+    giove.reagisci(n ? "salta" : "annuisci");
+    scrollTo({ top: 0, behavior: "smooth" });
+  });
+  let testoLetto = "";
+  $("#indietro").addEventListener("click", () => { mostraPasso("testo"); scrollTo({ top: 0, behavior: "smooth" }); });
 
   function salvaBozza() {
     if (inModifica) return; // la bozza vale solo per i sogni nuovi
-    Dati.salvaBozza({ testo: testo.value, data: data.value, etichette: [...scelte], emozione, lucido: lucido.checked });
+    Dati.salvaBozza({ testo: testo.value });
   }
 
   function svuota() {
     inModifica = null;
     testo.value = "";
-    data.value = oggi();
+    data.value = "";
     data.max = oggi();
     scelte = new Set();
-    emozione = "";
+    emozioni = new Set();
     lucido.checked = false;
+    gestione = false;
+    $("#gestisci-etichette").setAttribute("aria-pressed", "false");
+    $("#gestisci-etichette span").textContent = "Modifica";
+    $("#aiuto-gestione").hidden = true;
     $("#annulla").hidden = true;
     $("#modifica-segno").hidden = true;
     $("#salva").textContent = "Salva il sogno ✦";
+    $("#lettura-viva").hidden = true;
+    testoLetto = "";
     giove.setUmore("neutro");
-    disegnaEtichette();
-    disegnaEmozioni();
-    contatore();
-  }
-
-  function riempi(s) {
-    testo.value = s.testo || "";
-    data.value = s.data || oggi();
-    scelte = new Set(s.etichette || []);
-    emozione = s.emozione || "";
-    lucido.checked = !!s.lucido;
-    giove.setUmore(emozione || "neutro");
-    disegnaEtichette();
-    disegnaEmozioni();
-    contatore();
+    mostraPasso("testo");
   }
 
   function modifica(id) {
@@ -179,36 +397,37 @@ const App = (() => {
     if (!s) return;
     chiudiFogli();
     vai("scrivi");
-    riempi(s);
+    svuota();
     inModifica = id;
+    testo.value = s.testo;
+    data.value = s.data;
+    scelte = new Set(s.etichette);
+    emozioni = new Set(s.emozioni || []);
+    lucido.checked = !!s.lucido;
+    umoreGiove();
+    leggiDalVivo();
     $("#annulla").hidden = false;
     $("#modifica-segno").hidden = false;
     $("#salva").textContent = "Salva le modifiche ✦";
-    parla("Sistemiamo questo sogno ✏️");
+    parla("Sistemiamo questo sogno ✏️ Poi premi Controlla");
     testo.focus();
   }
   $("#annulla").addEventListener("click", () => {
     svuota();
     const b = Dati.bozza();
-    if (b) riempi(b);
+    if (b && b.testo) { testo.value = b.testo; leggiDalVivo(); }
     parla(saluto());
   });
 
   modulo.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    if (!testo.value.trim()) {
-      giove.reagisci("trema");
-      parla("Scrivi almeno una parola, anche solo «non ricordo» 😅");
-      testo.focus();
-      return;
-    }
     const vecchio = inModifica ? Dati.trova(inModifica) : null;
     const sogno = {
       id: inModifica || undefined,
       data: data.value || oggi(),
-      testo: testo.value.trim(),
+      testo: testoLetto || testo.value.trim(),
       etichette: [...scelte],
-      emozione,
+      emozioni: [...emozioni],
       lucido: lucido.checked,
       creato: vecchio ? vecchio.creato : new Date().toISOString()
     };
@@ -227,7 +446,7 @@ const App = (() => {
     giove.reagisci("festa");
     const n = Dati.sogni.length;
     parla(eraModifica ? "Fatto! Sogno aggiornato ✨" : n === 1 ? "Il tuo primo sogno! Una stella si è accesa nel cielo ✦" : `Salvato! Hai ${n} stelle nel tuo cielo ✦`);
-    setTimeout(() => { if (!emozione) giove.setUmore("neutro"); }, 2500);
+    setTimeout(() => giove.setUmore("neutro"), 2500);
   });
 
   /* ---------- Dettaglio di un sogno ---------- */
@@ -237,10 +456,10 @@ const App = (() => {
     return `${giorno[0].toUpperCase() + giorno.slice(1)} ${g} ${MESI_LUNGHI[m - 1]} ${a}`;
   }
   function apriSogno(s) {
-    const e = EMOZIONE[s.emozione];
+    const emo = (s.emozioni || []).map((id) => EMOZIONE[id]).filter(Boolean);
     $("#foglio-contenuto").innerHTML = `
       <p class="foglio-data">${dataBella(s.data)}</p>
-      <h2 id="foglio-titolo" class="foglio-titolo">${e ? `<span class="pallino grande" style="background:${e.colore}"></span>${e.emoji} ${e.nome}` : "Sogno"}${s.lucido ? ` <span class="lucido-segno">✧ lucido</span>` : ""}</h2>
+      <h2 id="foglio-titolo" class="foglio-titolo">${emo.length ? emo.map((e) => `<span class="emo-tag" style="--c:${e.colore}"><span class="pallino" style="background:${e.colore}"></span>${e.emoji} ${e.nome}</span>`).join("") : "Sogno"}${s.lucido ? ` <span class="lucido-segno">✧ lucido</span>` : ""}</h2>
       <div class="foglio-testo">${esc(s.testo).replace(/\n/g, "<br>")}</div>
       ${s.etichette.length ? `<div class="pastiglie">${s.etichette.map((x) => `<span class="pastiglia piccola">${esc(x)}</span>`).join("")}</div>` : ""}
       <div class="azioni">
@@ -359,7 +578,7 @@ const App = (() => {
     const parola = $("#parola").value.trim();
     const p = semplice(parola);
     const lista = Dati.sogni.filter((s) =>
-      (!filtroEmo || s.emozione === filtroEmo) &&
+      (!filtroEmo || (s.emozioni || []).includes(filtroEmo)) &&
       (!filtroEt || s.etichette.includes(filtroEt)) &&
       (!p || semplice(s.testo).includes(p) || s.etichette.some((e) => semplice(e).includes(p))));
     const filtri = parola || filtroEmo || filtroEt;
@@ -424,7 +643,7 @@ const App = (() => {
     catch (e) { avviso("Non riesco ad aprire i sogni salvati"); }
     svuota();
     const b = Dati.bozza();
-    if (b && (b.testo || (b.etichette && b.etichette.length))) { riempi(b); parla("Ho tenuto da parte quello che stavi scrivendo ✍️"); }
+    if (b && b.testo) { testo.value = b.testo; leggiDalVivo(); parla("Ho tenuto da parte quello che stavi scrivendo ✍️"); }
     else parla(saluto());
     giove.reagisci("saluta");
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
