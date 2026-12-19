@@ -254,6 +254,14 @@ textarea::placeholder { color: rgba(200, 185, 240, .45); font-style: italic; }
 .pastiglia.ricrea { opacity: .75; border-style: dashed; }
 .gestione-aiuto { margin: 0 0 10px; }
 .emo-tag { display: inline-flex; align-items: center; gap: 5px; font-size: .9rem; padding: 4px 10px; border-radius: 99px; background: color-mix(in srgb, var(--c) 15%, transparent); margin: 0 4px 4px 0; }
+/* IA che riscrive */
+.strumento:disabled { opacity: .45; }
+.riga-ia { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; font-size: .88rem; color: var(--oro); }
+.riga-ia .strumento { flex-shrink: 0; color: var(--testo); }
+#testo:read-only { opacity: .7; }
+.campo-chiave { width: 100%; margin-top: 12px; padding: 12px 14px; font-size: 1rem; color: var(--testo); background: rgba(255, 255, 255, .06); border: 1px solid var(--vetro-bordo); border-radius: 12px; }
+.errore-ia { margin: 8px 0 0; font-size: .88rem; color: var(--rosso); }
+#foglio-ia a { color: var(--oro); }
 .da-copiare { width: 100%; background: rgba(255, 255, 255, .06); border: 1px solid var(--vetro-bordo); border-radius: 12px; padding: 10px; font-size: .85rem; color: var(--testo); }
 
 .pastiglie { display: flex; flex-wrap: wrap; gap: 8px; }

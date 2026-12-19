@@ -208,6 +208,8 @@ const App = (() => {
 
   let timerScrivi, timerLettura;
   testo.addEventListener("input", () => {
+    if (altroTesto && !testo.value.trim()) altroTesto = "";
+    mostraRigaIA();
     salvaBozza();
     clearTimeout(timerLettura);
     timerLettura = setTimeout(leggiDalVivo, 250);
@@ -254,6 +256,9 @@ const App = (() => {
   // --- Dettatura con la voce (riconoscimento vocale di Chrome) ---
   const Riconoscitore = window.SpeechRecognition || window.webkitSpeechRecognition;
   let ascolta = false, riconoscitore = null, provvisorio = "";
+  let inAscolto = false;    // c'è un ascolto ancora aperto (dopo Stop arrivano le ultime parole)
+  let allaFine = null;      // cosa fare quando sono arrivate
+  let primaDiDettare = "";  // quello che c'era già scritto: non va riscritto
   function aggiungiDettato(frase) {
     frase = frase.trim();
     if (!frase) return;
@@ -271,6 +276,7 @@ const App = (() => {
       return;
     }
     ascolta = true;
+    primaDiDettare = testo.value.trimEnd();
     $("#bottone-detta").classList.add("in-ascolto");
     $("#bottone-detta span").textContent = "Stop";
     $("#ascolto").hidden = false;
@@ -312,10 +318,12 @@ const App = (() => {
       // "no-speech" e "aborted": si riparte da soli
     };
     riconoscitore.onend = () => {
+      inAscolto = false;
       if (provvisorio) { aggiungiDettato(provvisorio); provvisorio = ""; }
       if (ascolta) setTimeout(ascoltaAncora, 150);
+      else finitoDavvero();
     };
-    try { riconoscitore.start(); } catch (e) { setTimeout(ascoltaAncora, 400); }
+    try { riconoscitore.start(); inAscolto = true; } catch (e) { setTimeout(ascoltaAncora, 400); }
   }
   function fermaDettatura() {
     if (!ascolta) return;
@@ -327,11 +335,166 @@ const App = (() => {
     umoreGiove();
     if (testo.value.trim()) parla("Fatto! Quando hai finito premi Controlla ✦");
   }
-  $("#bottone-detta").addEventListener("click", () => (ascolta ? fermaDettatura() : avviaDettatura()));
+  function finitoDavvero() { const f = allaFine; allaFine = null; if (f) f(); }
+  // Dopo Stop le ultime parole arrivano in ritardo: le aspetto (al massimo 3 secondi)
+  function dopoLeUltimeParole(cosa) {
+    if (!inAscolto) return cosa();
+    const r = riconoscitore;
+    allaFine = cosa;
+    setTimeout(() => {
+      if (allaFine !== cosa) return;
+      r.onresult = r.onend = r.onerror = null;
+      inAscolto = false;
+      if (provvisorio) { aggiungiDettato(provvisorio); provvisorio = ""; }
+      finitoDavvero();
+    }, 3000);
+  }
+  $("#bottone-detta").addEventListener("click", () => (ascolta ? fermaERiscrivi() : avviaDettatura()));
   if (!Riconoscitore) $("#bottone-detta").classList.add("spento");
+
+  // --- L'IA riscrive il sogno dettato in un testo chiaro ---
+  let lavoro = null;         // la riscrittura in corso
+  let poiControlla = false;  // hai premuto Controlla mentre l'IA lavorava: ci vado appena finisce
+  let altroTesto = "";       // l'altra versione (dettata o riscritta), per poter tornare indietro
+  let riscritto = false;     // quella che vedi adesso è la versione dell'IA?
+
+  function mostraRigaIA(stato) {
+    const riga = $("#riga-ia");
+    riga.hidden = !lavoro && !altroTesto;
+    if (riga.hidden) return;
+    $("#stato-ia").textContent = lavoro ? stato || "Un attimo…" : riscritto ? "🪄 Riscritto dall'IA" : "Testo di prima";
+    $("#azione-ia").textContent = lavoro ? "Lascia com'è" : riscritto ? "↺ Rimetti com'era" : "🪄 Rimetti il riscritto";
+  }
+  function occupa(stato) {
+    lavoro = new AbortController();
+    testo.readOnly = true;
+    document.querySelectorAll(".strumenti button").forEach((b) => (b.disabled = true));
+    mostraRigaIA(stato);
+    return lavoro;
+  }
+  function libera() {
+    lavoro = null;
+    testo.readOnly = false;
+    document.querySelectorAll(".strumenti button").forEach((b) => (b.disabled = false));
+    mostraRigaIA();
+    if (poiControlla) { poiControlla = false; vaiAControllo(); }
+  }
+  // Cambi sogno o ricominci: butto via la dettatura e la riscrittura rimaste a metà
+  function lasciaStare() {
+    if (riconoscitore) {
+      riconoscitore.onresult = riconoscitore.onend = riconoscitore.onerror = null;
+      try { riconoscitore.abort(); } catch (e) { /* già fermo */ }
+    }
+    inAscolto = false; provvisorio = ""; allaFine = null; poiControlla = false;
+    fermaDettatura();
+    altroTesto = ""; riscritto = false;
+    if (lavoro) { const l = lavoro; libera(); l.abort(); }
+    mostraRigaIA();
+  }
+
+  function fermaERiscrivi() {
+    const inizio = primaDiDettare;
+    const mio = occupa("Finisco di ascoltare…");
+    fermaDettatura();
+    dopoLeUltimeParole(() => {
+      if (lavoro !== mio) return;
+      const t = testo.value;
+      const dettato = t.startsWith(inizio) ? t.slice(inizio.length).trim() : "";
+      if (!dettato) return libera();
+      if (!IA.collegata) {
+        parla("Fatto! Se vuoi che lo riscriva bene, premi 🪄 Riscrivi e collega l'IA");
+        return libera();
+      }
+      riscrivi(mio, dettato, (nuovo) => (inizio ? inizio + " " : "") + nuovo);
+    });
+  }
+  async function riscrivi(mio, originale, componi) {
+    mostraRigaIA("🪄 Sto riscrivendo il sogno…");
+    parla("Metto in ordine le tue parole… 🪄");
+    try {
+      const nuovo = await IA.riscrivi(originale, mio.signal);
+      if (lavoro !== mio) return;
+      if (mio.signal.aborted) throw Object.assign(new Error("Annullato"), { tipo: "annullato" });
+      altroTesto = testo.value;
+      testo.value = componi(nuovo);
+      riscritto = true;
+      testo.scrollTop = 0;
+      salvaBozza();
+      leggiDalVivo();
+      giove.reagisci("salta");
+      parla("Ecco il tuo sogno, riscritto per bene ✨ Rileggilo e premi Controlla");
+    } catch (e) {
+      if (lavoro !== mio) return;
+      if (e.tipo === "annullato") parla("Va bene, lascio le tue parole così come sono");
+      else {
+        parla((e.tipo ? e.message : "Non sono riuscito a riscriverlo.") + " Il tuo testo è rimasto com'era.");
+        if (poiControlla) avviso("Non riscritto: puoi riprovare da «Torna al testo»");
+      }
+    }
+    umoreGiove();
+    libera();
+  }
+  $("#bottone-riscrivi").addEventListener("click", () => {
+    const t = testo.value.trim();
+    if (!IA.collegata) return apriIA();
+    if (!t) { parla("Prima racconta il sogno, poi lo riscrivo io 🪄"); return; }
+    if (ascolta) return fermaERiscrivi();
+    // se il testo ha i campi «Data: … Emozioni: …» riscrivo solo il racconto
+    const l = Lettore.leggi(t, Dati.tutteLeEtichette());
+    const intero = testo.value;
+    const racconto = l.campi && l.testo && intero.includes(l.testo) ? l.testo : t;
+    riscrivi(occupa(), racconto, (nuovo) => intero.replace(racconto, () => nuovo));
+  });
+  $("#azione-ia").addEventListener("click", () => {
+    if (lavoro) {
+      const l = lavoro;
+      if (allaFine) { allaFine = null; inAscolto = false; libera(); }
+      l.abort();
+      return;
+    }
+    const adesso = testo.value;
+    testo.value = altroTesto;
+    altroTesto = adesso;
+    riscritto = !riscritto;
+    mostraRigaIA();
+    salvaBozza();
+    leggiDalVivo();
+  });
+
+  // --- Collegare l'IA ---
+  function apriIA() {
+    $("#menu").classList.remove("su");
+    $("#menu").hidden = true;
+    disegnaIA();
+    apriFoglio($("#foglio-ia"));
+  }
+  function disegnaIA() {
+    $("#ia-scollegata").hidden = IA.collegata;
+    $("#ia-collegata").hidden = !IA.collegata;
+  }
+  $("#apri-ia").addEventListener("click", apriIA);
+  $("#chiudi-ia").addEventListener("click", chiudiFogli);
+  $("#collega-ia").addEventListener("click", async () => {
+    const b = $("#collega-ia"), errore = $("#errore-ia");
+    b.disabled = true; b.textContent = "Controllo…"; errore.textContent = "";
+    try {
+      await IA.collega($("#chiave-ia").value);
+      $("#chiave-ia").value = "";
+      disegnaIA();
+      giove.reagisci("festa");
+      avviso("IA collegata ✓");
+    } catch (e) { errore.textContent = e.tipo ? e.message : "Non sono riuscito a salvare la chiave."; }
+    b.disabled = false; b.textContent = "Collega";
+  });
+  $("#scollega-ia").addEventListener("click", () => { IA.scollega(); disegnaIA(); avviso("IA scollegata"); });
 
   // --- Controlla: dal testo all'anteprima ---
   $("#controlla").addEventListener("click", () => {
+    if (ascolta) fermaERiscrivi();
+    if (lavoro) { poiControlla = true; return; }
+    vaiAControllo();
+  });
+  function vaiAControllo() {
     const t = testo.value.trim();
     if (!t) {
       giove.reagisci("trema");
@@ -339,7 +502,6 @@ const App = (() => {
       testo.focus();
       return;
     }
-    fermaDettatura();
     const l = Lettore.leggi(t, Dati.tutteLeEtichette());
     // quello che l'app capisce si aggiunge a quello che avevi già scelto;
     // se modifichi un sogno senza cambiarne il testo, tengo le tue scelte così come sono
@@ -362,16 +524,27 @@ const App = (() => {
     parla(n ? `Ho trovato ${l.emozioni.length} ${l.emozioni.length === 1 ? "emozione" : "emozioni"} e ${l.etichette.length} ${l.etichette.length === 1 ? "tema" : "temi"}. Controlla e correggi se serve!` : "Non ho riconosciuto molto: scegli tu emozioni ed etichette 😊");
     giove.reagisci(n ? "salta" : "annuisci");
     scrollTo({ top: 0, behavior: "smooth" });
-  });
+  }
   let testoLetto = "";
   $("#indietro").addEventListener("click", () => { mostraPasso("testo"); scrollTo({ top: 0, behavior: "smooth" }); });
 
   function salvaBozza() {
     if (inModifica) return; // la bozza vale solo per i sogni nuovi
-    Dati.salvaBozza({ testo: testo.value });
+    Dati.salvaBozza({ testo: testo.value, altro: altroTesto, riscritto });
+  }
+  function riprendiBozza() {
+    const b = Dati.bozza();
+    if (!b || !b.testo) return false;
+    testo.value = b.testo;
+    altroTesto = typeof b.altro === "string" ? b.altro : "";
+    riscritto = !!b.riscritto;
+    mostraRigaIA();
+    leggiDalVivo();
+    return true;
   }
 
   function svuota() {
+    lasciaStare();
     inModifica = null;
     testo.value = "";
     data.value = "";
@@ -414,8 +587,7 @@ const App = (() => {
   }
   $("#annulla").addEventListener("click", () => {
     svuota();
-    const b = Dati.bozza();
-    if (b && b.testo) { testo.value = b.testo; leggiDalVivo(); }
+    riprendiBozza();
     parla(saluto());
   });
 
@@ -642,8 +814,7 @@ const App = (() => {
     try { await Dati.carica(); }
     catch (e) { avviso("Non riesco ad aprire i sogni salvati"); }
     svuota();
-    const b = Dati.bozza();
-    if (b && b.testo) { testo.value = b.testo; leggiDalVivo(); parla("Ho tenuto da parte quello che stavi scrivendo ✍️"); }
+    if (riprendiBozza()) { parla("Ho tenuto da parte quello che stavi scrivendo ✍️"); }
     else parla(saluto());
     giove.reagisci("saluta");
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

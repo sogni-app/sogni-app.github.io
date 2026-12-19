@@ -1,10 +1,10 @@
 /* Fa funzionare l'app senza internet e la apre subito.
    IMPORTANTE: a ogni modifica dei file aumentare il numero di COPIA,
    altrimenti il telefono continua a usare la versione vecchia. */
-const COPIA = "sogni-v2";
+const COPIA = "sogni-v3";
 const FILE = [
   "./", "index.html", "style.css", "manifest.json", "icona-192.png", "icona-512.png", "icona-piena-512.png",
-  "giove.js", "dati.js", "lettore.js", "cielo.js", "grafico.js", "app.js"
+  "giove.js", "dati.js", "lettore.js", "ia.js", "cielo.js", "grafico.js", "app.js"
 ];
 
 self.addEventListener("install", (e) => {

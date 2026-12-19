@@ -9,7 +9,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icona-192.png">
   <link rel="apple-touch-icon" href="icona-192.png">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <canvas id="sfondo" aria-hidden="true"></canvas>
@@ -38,11 +38,16 @@
             </div>
             <div class="strumenti">
               <button type="button" id="bottone-detta" class="strumento">🎙️ <span>Detta</span></button>
+              <button type="button" id="bottone-riscrivi" class="strumento">🪄 <span>Riscrivi</span></button>
               <button type="button" id="bottone-incolla" class="strumento">📋 <span>Incolla</span></button>
               <button type="button" id="bottone-ai" class="strumento">✨ <span>Richiesta per l'AI</span></button>
             </div>
             <textarea id="testo" rows="7" placeholder="Scrivi, detta o incolla il sogno. Puoi raccontarlo come viene: «Stanotte volavo sopra il mare e avevo un po' di paura…»" aria-label="Il tuo sogno"></textarea>
             <p id="ascolto" class="ascolto" hidden aria-live="polite"></p>
+            <div id="riga-ia" class="riga-ia" hidden>
+              <span id="stato-ia" role="status"></span>
+              <button type="button" id="azione-ia" class="strumento piccolo"></button>
+            </div>
             <p id="lettura-viva" class="lettura-viva" role="status" hidden></p>
           </div>
           <div class="azioni">
@@ -166,20 +171,44 @@
   <div id="menu" class="foglio" role="dialog" aria-modal="true" aria-labelledby="menu-titolo" hidden>
     <div class="maniglia" aria-hidden="true"></div>
     <h2 id="menu-titolo">I tuoi sogni sono al sicuro</h2>
-    <p class="suggerimento">Restano solo in questo telefono: nessuno li può leggere. Ogni tanto fai una copia, così se cambi telefono non li perdi.</p>
+    <p class="suggerimento">I sogni salvati restano solo in questo telefono. Quando detti, però, la voce passa da Google, e se colleghi l'IA ci passa anche il testo da riscrivere. Ogni tanto fai una copia, così se cambi telefono non li perdi.</p>
     <button id="esporta" class="principale largo">Esporta copia</button>
     <label class="secondario largo bottone-file">Ripristina da una copia<input type="file" id="ripristina" accept=".json,application/json" hidden></label>
     <p class="suggerimento piccolo" id="info-conto"></p>
+    <button id="apri-ia" class="secondario largo">🪄 IA che riscrive i sogni</button>
     <button id="chiudi-menu" class="secondario largo">Chiudi</button>
+  </div>
+
+  <!-- Collegare l'IA -->
+  <div id="foglio-ia" class="foglio" role="dialog" aria-modal="true" aria-labelledby="ia-titolo" hidden>
+    <div class="maniglia" aria-hidden="true"></div>
+    <h2 id="ia-titolo">🪄 L'IA che riscrive i sogni</h2>
+    <p class="suggerimento">Tu racconti a voce come ti viene. Quando premi Stop, l'IA toglie «em», «cioè» e ripetizioni e lo riscrive in un testo chiaro, senza inventare niente.</p>
+    <div id="ia-scollegata">
+      <p class="suggerimento">Serve una chiave gratuita di Google:<br>
+        1. apri <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> ed entra con il tuo account;<br>
+        2. crea una chiave e copiala (va bene anche quella che usi già in Note o Flashcard);<br>
+        3. incollala qui sotto.</p>
+      <input id="chiave-ia" class="campo-chiave" type="password" placeholder="Incolla qui la chiave" aria-label="Chiave di Google" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p id="errore-ia" class="errore-ia" role="alert"></p>
+      <button id="collega-ia" class="principale largo">Collega</button>
+    </div>
+    <div id="ia-collegata" hidden>
+      <p class="suggerimento"><strong>✓ Collegata.</strong> Il testo che detti parte verso Google quando premi Stop. Quello scritto o incollato parte solo se premi 🪄 Riscrivi.</p>
+      <button id="scollega-ia" class="secondario largo">Scollega</button>
+    </div>
+    <p class="suggerimento">La chiave resta su questo telefono e non finisce nelle copie di sicurezza.</p>
+    <button id="chiudi-ia" class="secondario largo">Chiudi</button>
   </div>
 
   <div id="avviso" class="avviso" role="status" aria-live="polite"></div>
 
-  <script src="giove.js?v=2"></script>
-  <script src="dati.js?v=2"></script>
-  <script src="lettore.js?v=2"></script>
-  <script src="cielo.js?v=2"></script>
-  <script src="grafico.js?v=2"></script>
-  <script src="app.js?v=2"></script>
+  <script src="giove.js?v=3"></script>
+  <script src="dati.js?v=3"></script>
+  <script src="lettore.js?v=3"></script>
+  <script src="ia.js?v=3"></script>
+  <script src="cielo.js?v=3"></script>
+  <script src="grafico.js?v=3"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
