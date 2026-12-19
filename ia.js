@@ -4,11 +4,12 @@
    A Google parte il testo dettato quando premi Stop, o quello nella casella quando premi Riscrivi. */
 
 const IA = (() => {
-  const K_CHIAVE = "sogni.chiave", K_MODELLO = "sogni.modello", K_ELENCO = "sogni.modelli";
+  const K_CHIAVE = "sogni.chiave", K_MODELLO = "sogni.veloce", VECCHIE = ["sogni.modello", "sogni.modelli"];
   const API = "https://generativelanguage.googleapis.com/v1beta";
-  // prima i "flash" (scrivono meglio), poi i "lite" (più veloci ma più semplici)
-  const MODELLI = ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
-  const TEMPO_TOTALE = 60000;
+  // Solo modelli "lite": rispondono in pochi secondi. I "flash" ragionano a lungo e sono spesso intasati.
+  const MODELLI = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash-lite"];
+  const PAZIENZA = 4000;       // se un modello tace così a lungo, ne provo anche un altro insieme
+  const TEMPO_TOTALE = 35000;
 
   class Errore extends Error { constructor(tipo, msg) { super(msg); this.tipo = tipo; } }
 
@@ -70,25 +71,8 @@ Rispondi solo con JSON: {"testo": "il sogno riscritto"}`;
     if (r.stato >= 500) return new Errore("server", "Google è sovraccarico. Riprova tra poco.");
     return new Errore("richiesta", "Google non ha accettato la richiesta.");
   }
-
-  // Chiede a Google quali modelli può usare questa chiave (i nomi cambiano spesso): vale un giorno
-  async function elencoModelli(k, segnale) {
-    try {
-      const s = JSON.parse(leggi(K_ELENCO) || "null");
-      if (s && Date.now() - s.t < 864e5 && s.m.length) return s.m;
-    } catch (e) { /* lo richiedo */ }
-    const r = await rete(`${API}/models?pageSize=1000`, { headers: { "x-goog-api-key": k } }, segnale, 15000);
-    if (!r.ok) throw erroreDa(r);
-    const vietati = /embed|tts|image|imagen|veo|audio|live|vision|aqa|robotic|computer|learnlm|gemma|nano|banana|exp-\d/i;
-    const punti = (n) => (/lite/i.test(n) ? 10 : /flash/i.test(n) ? 0 : 20) + (/latest/i.test(n) ? 0 : 1) + (/preview|exp/i.test(n) ? 3 : 0);
-    const m = ((r.j && r.j.models) || [])
-      .filter((x) => (x.supportedGenerationMethods || []).includes("generateContent"))
-      .map((x) => String(x.name || "").replace(/^models\//, ""))
-      .filter((n) => n && !vietati.test(n))
-      .sort((a, b) => punti(a) - punti(b) || b.localeCompare(a, "en", { numeric: true }));
-    scrivi(K_ELENCO, JSON.stringify({ t: Date.now(), m }));
-    return m;
-  }
+  // Errore con il codice di Google: serve a capire cosa non va, se succede ancora
+  function erroreConCodice(r) { const e = erroreDa(r); e.message += ` (codice ${r.stato})`; e.stato = r.stato; return e; }
 
   // Controlla subito che la chiave funzioni, poi la tiene su questo telefono
   async function collega(k) {
@@ -99,11 +83,10 @@ Rispondi solo con JSON: {"testo": "il sogno riscritto"}`;
       const e = erroreDa(r);
       throw r.stato === 400 || r.stato === 401 || r.stato === 403 ? new Errore("chiave", "Google non riconosce questa chiave: controlla di averla copiata tutta.") : e;
     }
-    localStorage.removeItem(K_MODELLO);
-    localStorage.removeItem(K_ELENCO);
+    [K_MODELLO, ...VECCHIE].forEach((v) => localStorage.removeItem(v));
     localStorage.setItem(K_CHIAVE, k);
   }
-  function scollega() { [K_CHIAVE, K_MODELLO, K_ELENCO].forEach((k) => localStorage.removeItem(k)); }
+  function scollega() { [K_CHIAVE, K_MODELLO, ...VECCHIE].forEach((k) => localStorage.removeItem(k)); }
 
   const parole = (t) => (t.match(/[\p{L}\p{N}]+/gu) || []).length;
 
@@ -122,50 +105,80 @@ Rispondi solo con JSON: {"testo": "il sogno riscritto"}`;
     return t;
   }
 
-  async function riscrivi(originale, segnale) {
-    const k = chiave();
-    if (!k) throw new Errore("chiave", "Prima collega l'IA dal menu ⋯");
-    const fine = Date.now() + TEMPO_TOTALE;
-    const buono = leggi(K_MODELLO);
-    let trovati = [];
-    try { trovati = await elencoModelli(k, segnale); }
-    catch (e) { if (["annullato", "rete", "chiave"].includes(e.tipo)) throw e; }
-    const modelli = [...new Set([buono, ...trovati, ...MODELLI].filter(Boolean))].slice(0, 6);
-    let ultimo = new Errore("server", "Google ci sta mettendo troppo. Riprova tra poco.");
-    for (const modello of modelli) {
-      for (const completo of [true, false]) {
-        const resta = fine - Date.now();
-        if (resta < 2000) throw ultimo;
-        const cfg = { temperature: .4, responseMimeType: "application/json" };
-        if (completo) {
-          cfg.responseSchema = { type: "OBJECT", properties: { testo: { type: "STRING" } }, required: ["testo"] };
-          cfg.thinkingConfig = { thinkingBudget: 0 }; // niente ragionamenti lunghi: risponde prima
-        }
-        const r = await rete(`${API}/models/${modello}:generateContent`, {
-          method: "POST",
-          headers: { "x-goog-api-key": k, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: ISTRUZIONI }] },
-            contents: [{ role: "user", parts: [{ text: "Trascrizione da riscrivere:\n" + originale }] }],
-            generationConfig: cfg,
-            // nei sogni capitano morte, paura e violenza: non devono bloccare la riscrittura
-            safetySettings: ["HARASSMENT", "HATE_SPEECH", "SEXUALLY_EXPLICIT", "DANGEROUS_CONTENT"].map((c) => ({ category: "HARM_CATEGORY_" + c, threshold: "BLOCK_NONE" }))
-          })
-        }, segnale, Math.min(30000, resta));
-        if (!r.ok) {
-          const e = erroreDa(r);
-          if (e.tipo === "chiave") throw e;
-          if (modello === buono) localStorage.removeItem(K_MODELLO);
-          ultimo = e;
-          if (e.tipo === "richiesta" && completo) continue; // riprovo in modo più semplice
-          break;                                            // passo al modello dopo
-        }
+  // Una richiesta a un solo modello
+  async function chiedi(modello, k, originale, segnale, fine) {
+    let ultimo;
+    for (const conSchema of [true, false]) {
+      const cfg = { responseMimeType: "application/json" };
+      if (conSchema) cfg.responseSchema = { type: "OBJECT", properties: { testo: { type: "STRING" } }, required: ["testo"] };
+      const r = await rete(`${API}/models/${modello}:generateContent`, {
+        method: "POST",
+        headers: { "x-goog-api-key": k, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: ISTRUZIONI }] },
+          contents: [{ role: "user", parts: [{ text: "Trascrizione da riscrivere:\n" + originale }] }],
+          generationConfig: cfg,
+          // nei sogni capitano morte, paura e violenza: non devono bloccare la riscrittura
+          safetySettings: ["HARASSMENT", "HATE_SPEECH", "SEXUALLY_EXPLICIT", "DANGEROUS_CONTENT"].map((c) => ({ category: "HARM_CATEGORY_" + c, threshold: "BLOCK_NONE" }))
+        })
+      }, segnale, Math.max(1, fine - Date.now()));
+      if (r.ok) {
         const t = testoDa(r.j, originale);
-        if (t) { scrivi(K_MODELLO, modello); return t; }
+        if (t) return t;
         ultimo = new Errore("formato", "L'IA ha risposto in modo confuso. Riprova.");
+      } else {
+        ultimo = erroreConCodice(r);
+        if (ultimo.tipo !== "richiesta") throw ultimo; // solo se la richiesta non piace riprovo più semplice
       }
     }
     throw ultimo;
+  }
+
+  // Fa partire un modello; se sbaglia o tace per qualche secondo parte anche il successivo. Vince il primo che risponde bene.
+  function riscrivi(originale, segnale) {
+    const k = chiave();
+    if (!k) return Promise.reject(new Errore("chiave", "Prima collega l'IA dal menu ⋯"));
+    const fila = [...new Set([leggi(K_MODELLO), ...MODELLI].filter((m) => MODELLI.includes(m)))];
+    fila.push(...fila.slice(0, 2)); // due tentativi in più, se Google era solo intasato per un attimo
+    const fine = Date.now() + TEMPO_TOTALE;
+    const tutti = new AbortController();
+    return new Promise((ok, ko) => {
+      let prossimo = 0, inCorso = 0, chiuso = false, timer, peggiore = null;
+      const chiudi = (fn, v) => {
+        if (chiuso) return;
+        chiuso = true;
+        clearTimeout(timer); clearTimeout(limite);
+        segnale.removeEventListener("abort", annulla);
+        tutti.abort(); // fermo le richieste rimaste
+        fn(v);
+      };
+      const annulla = () => chiudi(ko, new Errore("annullato", "Annullato"));
+      const lento = () => new Errore("server", "Google ci sta mettendo troppo. Riprova tra poco.");
+      const limite = setTimeout(() => chiudi(ko, peggiore || lento()), TEMPO_TOTALE);
+      const parti = () => {
+        clearTimeout(timer);
+        if (chiuso || prossimo >= fila.length) return;
+        const modello = fila[prossimo++];
+        inCorso++;
+        timer = setTimeout(parti, PAZIENZA);
+        chiedi(modello, k, originale, tutti.signal, fine).then(
+          (t) => { if (!chiuso) scrivi(K_MODELLO, modello); chiudi(ok, t); },
+          (e) => {
+            inCorso--;
+            if (chiuso) return;
+            // un modello che non c'è più (404) dice poco: tengo l'errore più utile
+            if (!peggiore || e.tipo !== "modello") peggiore = e;
+            if (e.tipo === "chiave" && e.stato !== 403) return chiudi(ko, e);
+            if (prossimo < fila.length) {
+              clearTimeout(timer);
+              timer = setTimeout(parti, prossimo >= MODELLI.length ? 2000 : 0); // secondo giro: un attimo di respiro
+            } else if (!inCorso) chiudi(ko, peggiore);
+          });
+      };
+      if (segnale.aborted) return annulla();
+      segnale.addEventListener("abort", annulla);
+      parti();
+    });
   }
 
   return { riscrivi, collega, scollega, get collegata() { return !!chiave(); } };
